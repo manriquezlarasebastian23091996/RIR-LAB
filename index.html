@@ -25,11 +25,20 @@
  @keyframes m{0%{transform:translateX(-100%)}100%{transform:translateX(260%)}}
  #msg{max-width:280px;text-align:center;color:#bdb8ad;font-weight:400}
  #msg button{margin-top:14px;font:inherit;font-weight:600;color:#121212;background:#F1EEE7;border:0;border-radius:12px;padding:12px 20px}
+ #np{position:fixed;inset:0;z-index:5;display:flex;align-items:flex-end;justify-content:center;background:rgba(0,0,0,.55);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+ #np[hidden]{display:none}
+ #np .c{width:100%;max-width:520px;background:#F1EEE7;color:#121212;border-radius:22px 22px 0 0;padding:22px 20px calc(env(safe-area-inset-bottom) + 20px);text-align:center}
+ #np img{width:64px;height:64px;border-radius:15px}
+ #np b{display:block;font-size:21px;margin:12px 0 6px;letter-spacing:-.01em}
+ #np p{margin:0 0 18px;color:#5E5A52}
+ #np button{display:block;width:100%;min-height:52px;border:0;border-radius:14px;font:inherit;font-weight:700;font-size:17px;margin-top:8px}
+ #np .si{background:#D7261E;color:#fff}#np .no{background:transparent;color:#121212}
 </style>
 </head>
 <body>
 <div id="splash"><img src="icon-512.png" alt="RIR LAB"><div class="bar"><i></i></div><div id="msg">Cargando tu entrenamiento…</div></div>
-<iframe id="app" title="RIR LAB" allow="clipboard-write; vibrate; fullscreen"></iframe>
+<iframe id="app" title="RIR LAB" allow="clipboard-write; vibrate; fullscreen; microphone; camera; autoplay"></iframe>
+<div id="np" hidden role="dialog" aria-modal="true" aria-labelledby="npt"><div class="c"><img src="icon-192.png" alt=""><b id="npt">Activa las notificaciones</b><p id="npx">Así te avisamos al instante cuando llegue un mensaje, un audio o un video.</p><button class="si" id="npsi">Activar</button><button class="no" id="npno">Ahora no</button></div></div>
 <script>
 // ==== ÚNICA LÍNEA PARA CAMBIAR SI ALGÚN DÍA CAMBIA EL LINK DE LA APP ====
 var APP_URL = 'https://script.google.com/macros/s/AKfycbxhGwgIzqGUof-E9UmfsA3bisyxmt43r3YVE_CONhliKlxEfUy7LQLYO_2qiHp8FM6BTw/exec';
@@ -52,6 +61,80 @@ var APP_URL = 'https://script.google.com/macros/s/AKfycbxhGwgIzqGUof-E9UmfsA3bis
   window.addEventListener('online', function(){ if(!f.src) location.reload(); });
 })();
 if('serviceWorker' in navigator){ navigator.serviceWorker.register('sw.js').catch(function(){}); }
+
+// ==== Puente con la app: notificaciones, grabar audios y abrir el chat desde una notificación ====
+(function(){
+  var app=null, origen='', pendiente=(location.hash||'').slice(1), rec=null;
+  if(pendiente){ try{ history.replaceState(null,'',location.pathname+location.search); }catch(e){} }
+  var ios=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+  var standalone=(window.matchMedia&&matchMedia('(display-mode: standalone)').matches)||navigator.standalone===true;
+  function b64u(s){ s=s.replace(/-/g,'+').replace(/_/g,'/'); while(s.length%4) s+='='; var r=atob(s), u=new Uint8Array(r.length); for(var i=0;i<r.length;i++) u[i]=r.charCodeAt(i); return u; }
+  function pushOk(){ return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window; }
+  function estado(){
+    if(!pushOk()) return Promise.resolve({push:ios&&!standalone?'instalar':'no'});
+    return navigator.serviceWorker.getRegistration().then(function(reg){ return reg?reg.pushManager.getSubscription():null; })
+      .then(function(s){ return {push:Notification.permission==='denied'?'bloqueado':s?'activo':'apagado'}; }, function(){ return {push:'no'}; });
+  }
+  function misma(s,key){ try{ var a=new Uint8Array(s.options.applicationServerKey), b=b64u(key); if(a.length!==b.length) return false; for(var i=0;i<a.length;i++) if(a[i]!==b[i]) return false; return true; }catch(e){ return true; } }
+  function suscribir(key){
+    return navigator.serviceWorker.ready.then(function(reg){
+      return reg.pushManager.getSubscription().then(function(s){
+        if(s&&!misma(s,key)) return s.unsubscribe().then(function(){ return null; });
+        return s;
+      }).then(function(s){ return s||reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64u(key)}); });
+    }).then(function(s){ return s.toJSON(); });
+  }
+  function pedirPermiso(texto){
+    return new Promise(function(res,rej){
+      var np=document.getElementById('np'); if(texto) document.getElementById('npx').textContent=texto; np.hidden=false;
+      document.getElementById('npsi').onclick=function(){ np.hidden=true; Promise.resolve(Notification.requestPermission()).then(function(p){ p==='granted'?res():rej(new Error(p==='denied'?'bloqueado':'despues')); }, function(){ rej(new Error('despues')); }); };
+      document.getElementById('npno').onclick=function(){ np.hidden=true; rej(new Error('despues')); };
+    });
+  }
+  function grabar(){
+    return navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}}).then(function(st){
+      var tipos=['audio/mp4;codecs=mp4a.40.2','audio/mp4','audio/webm;codecs=opus','audio/webm'], mt='';
+      for(var i=0;i<tipos.length;i++){ if(window.MediaRecorder&&MediaRecorder.isTypeSupported&&MediaRecorder.isTypeSupported(tipos[i])){ mt=tipos[i]; break; } }
+      var mr=new MediaRecorder(st, mt?{mimeType:mt,audioBitsPerSecond:64000}:undefined), ch=[];
+      mr.ondataavailable=function(e){ if(e.data&&e.data.size) ch.push(e.data); };
+      mr.start(1000); rec={st:st,mr:mr,ch:ch,t0:Date.now(),tope:setTimeout(function(){ if(rec&&rec.mr===mr) mr.pause&&mr.pause(); }, 300000)};
+    });
+  }
+  function parar(cancelar){
+    return new Promise(function(res){
+      var r=rec; rec=null; if(!r) return res(null); clearTimeout(r.tope);
+      r.mr.onstop=function(){ r.st.getTracks().forEach(function(t){ t.stop(); }); if(cancelar) return res(null); var b=new Blob(r.ch,{type:r.mr.mimeType||'audio/mp4'}); res({blob:b,mime:b.type,dur:Math.round((Date.now()-r.t0)/100)/10}); };
+      try{ r.mr.stop(); }catch(e){ r.st.getTracks().forEach(function(t){ t.stop(); }); res(null); }
+    });
+  }
+  function guardarClave(key,url){ if(!('caches' in window)) return Promise.resolve(); return caches.open('rirlab-cfg').then(function(c){ return c.put('cfg', new Response(JSON.stringify({key:key,url:url||APP_URL}),{headers:{'Content-Type':'application/json'}})); }); }
+  function abrir(tab){ if(app) app.postMessage({rir:1,op:'abrir',tab:tab},origen); else pendiente=tab; }
+  window.addEventListener('message', function(e){
+    var m=e.data; if(!m||m.rir!==1||!m.op||m.re) return;
+    if(!/^https:\/\/[a-z0-9-]+-script\.googleusercontent\.com$/.test(e.origin)) return;
+    app=e.source; origen=e.origin;
+    function ok(o){ o=o||{}; o.rir=1; o.re=m.id; e.source.postMessage(o,e.origin); }
+    function mal(er){ ok({error:String(er&&er.message||er||'error')}); }
+    var p;
+    switch(m.op){
+      case 'hola': p=estado().then(function(st){ var t=pendiente; pendiente=''; ok({v:1,push:st.push,rec:!!(navigator.mediaDevices&&window.MediaRecorder),ios:ios,standalone:standalone,abrir:t}); }); break;
+      case 'push': p=(function(){
+          if(!pushOk()) throw new Error(ios&&!standalone?'instalar':'no');
+          if(Notification.permission==='denied') throw new Error('bloqueado');
+          return (Notification.permission==='granted'?Promise.resolve():pedirPermiso(m.texto)).then(function(){ return suscribir(m.vapid); });
+        })().then(function(sub){ ok({sub:sub,plat:ios?'ios':/Android/.test(navigator.userAgent)?'android':'pc'}); }); break;
+      case 'clave': p=guardarClave(m.key,m.url).then(function(){ ok({}); }); break;
+      case 'quitar': p=(pushOk()?navigator.serviceWorker.ready.then(function(r){ return r.pushManager.getSubscription(); }).then(function(s){ return s&&s.unsubscribe(); }):Promise.resolve()).then(function(){ ok({}); }); break;
+      case 'grabar': p=(rec?parar(true):Promise.resolve()).then(grabar).then(function(){ ok({}); }); break;
+      case 'parar': p=parar(!!m.cancelar).then(function(r){ ok(r||{}); }); break;
+      case 'insignia': try{ if(navigator.setAppBadge) m.n?navigator.setAppBadge(m.n):navigator.clearAppBadge(); }catch(x){} ok({}); return;
+      default: return mal('desconocido');
+    }
+    p.catch(mal);
+  });
+  if('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', function(e){ if(e.data&&e.data.rir==='abrir') abrir(e.data.u||''); });
+  window.addEventListener('pagehide', function(){ if(rec) parar(true); });
+})();
 </script>
 </body>
 </html>
