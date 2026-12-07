@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>RIR LAB</title>
+<meta name="theme-color" content="#121212">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="RIR LAB">
+<meta name="robots" content="noindex,nofollow">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<style>
+ html,body{margin:0;height:100%;background:#121212;overflow:hidden}
+ #app{position:fixed;inset:0;width:100%;height:100%;border:0;background:#F1EEE7;opacity:0;transition:opacity .35s}
+ #app.ok{opacity:1}
+ #splash{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;background:#121212;color:#F1EEE7;font:600 15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;transition:opacity .35s;z-index:2}
+ #splash.out{opacity:0;pointer-events:none}
+ #splash img{width:120px;height:120px;border-radius:26px}
+ .bar{width:140px;height:4px;border-radius:4px;background:#2a2a2a;overflow:hidden}
+ .bar i{display:block;width:40%;height:100%;background:#D7261E;animation:m 1.1s ease-in-out infinite}
+ @keyframes m{0%{transform:translateX(-100%)}100%{transform:translateX(260%)}}
+ #msg{max-width:280px;text-align:center;color:#bdb8ad;font-weight:400}
+ #msg button{margin-top:14px;font:inherit;font-weight:600;color:#121212;background:#F1EEE7;border:0;border-radius:12px;padding:12px 20px}
+</style>
+</head>
+<body>
+<div id="splash"><img src="icon-512.png" alt="RIR LAB"><div class="bar"><i></i></div><div id="msg">Cargando tu entrenamiento…</div></div>
+<iframe id="app" title="RIR LAB" allow="clipboard-write; vibrate; fullscreen"></iframe>
+<script>
+// ==== ÚNICA LÍNEA PARA CAMBIAR SI ALGÚN DÍA CAMBIA EL LINK DE LA APP ====
+var APP_URL = 'https://script.google.com/macros/s/AKfycbxhGwgIzqGUof-E9UmfsA3bisyxmt43r3YVE_CONhliKlxEfUy7LQLYO_2qiHp8FM6BTw/exec';
+// ========================================================================
+(function(){
+  var f=document.getElementById('app'), sp=document.getElementById('splash'), msg=document.getElementById('msg');
+  // Pasa los datos del link (?a=CODIGO o ?coach=1) a la app; si no vienen, usa los guardados la última vez
+  var q=location.search;
+  try{ if(q && q.length>1) localStorage.setItem('rirlab-q',q); else q=localStorage.getItem('rirlab-q')||''; }catch(e){}
+  function listo(){ f.className='ok'; sp.className='out'; }
+  function sinRed(){
+    msg.innerHTML='Sin conexión a internet.<br>Conéctate y vuelve a intentar.<br><button onclick="location.reload()">Reintentar</button>';
+    sp.querySelector('.bar').style.display='none';
+  }
+  if(!navigator.onLine){ sinRed(); return; }
+  f.addEventListener('load', function(){ setTimeout(listo, 250); });
+  setTimeout(function(){ if(sp.className!=='out') msg.textContent='Ya casi… la primera vez tarda un poco más.'; }, 6000);
+  setTimeout(function(){ if(sp.className!=='out') listo(); }, 15000);
+  f.src = APP_URL + q;
+  window.addEventListener('online', function(){ if(!f.src) location.reload(); });
+})();
+if('serviceWorker' in navigator){ navigator.serviceWorker.register('sw.js').catch(function(){}); }
+</script>
+</body>
+</html>
